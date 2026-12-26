@@ -46,6 +46,23 @@ log_feat() { print_blank_once; ui_print "[FK]  $1"; }
 log_part() { print_blank_once; ui_print "[DTB] $1"; }
 log_warn() { print_blank_once; ui_print "[!]   $1"; }
 
+cache_mounted=0;
+if mountpoint -q /cache 2>/dev/null; then
+  cache_mounted=1;
+else
+  if mount /cache 2>/dev/null; then
+    cache_mounted=1;
+  fi
+fi
+
+fk_feat_has() {
+  [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ] && grep -q "$1" /cache/fk_feat 2>/dev/null
+}
+
+fk_feat_get() {
+  [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ] && grep -o "$1=[0-9]*" /cache/fk_feat 2>/dev/null | head -n1 | cut -d= -f2
+}
+
 # boot install
 split_boot;
 
