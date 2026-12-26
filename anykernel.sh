@@ -34,6 +34,18 @@ PATCH_VBMETA_FLAG=auto;
 # import functions/variables and setup patching - see for reference (DO NOT REMOVE)
 . tools/ak3-core.sh;
 
+printed_blank=0
+print_blank_once() {
+  if [ "$printed_blank" -eq 0 ]; then
+    ui_print ""
+    printed_blank=1
+  fi
+}
+log_rom()  { print_blank_once; ui_print "[ROM] $1"; }
+log_feat() { print_blank_once; ui_print "[FK]  $1"; }
+log_part() { print_blank_once; ui_print "[DTB] $1"; }
+log_warn() { print_blank_once; ui_print "[!]   $1"; }
+
 # boot install
 split_boot;
 
