@@ -160,11 +160,23 @@ if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
   fi
 fi
 
-if [ "$fk_feat_legacy_ir" -eq 0 ]; then
-  if [ ! -e /vendor/bin/hw ] && [ ! -f /vendor/build.prop ]; then
-    mount -o ro /vendor 2>/dev/null || mount -o ro /dev/block/by-name/vendor /vendor 2>/dev/null
-  fi
+if [ ! -e /vendor/etc/fstab.qcom ] && [ ! -e /vendor/bin/hw ] && [ ! -f /vendor/build.prop ]; then
+  mount -o ro /vendor 2>/dev/null || mount -o ro /dev/block/by-name/vendor /vendor 2>/dev/null
+fi
 
+if [ -f /vendor/etc/fstab.qcom ]; then
+  if grep -v '^[[:space:]]*#' /vendor/etc/fstab.qcom | grep "first_stage_mount" | grep -E -q '(/system|/vendor)'; then
+    log_rom "Two-stage init detected"
+    patch_cmdline "tsinit" "tsinit"
+  else
+    log_rom "Legacy init detected"
+    patch_cmdline "tsinit" ""
+  fi
+else
+  log_warn "Init type: skipping detection, vendor fstab not found"
+fi
+
+if [ "$fk_feat_legacy_ir" -eq 0 ]; then
   if [ -d /vendor/bin/hw ]; then
     if [ -f /vendor/bin/hw/android.hardware.ir-service.lineage ]; then
       log_feat "IR HAL: LIRC-based"
