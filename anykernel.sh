@@ -161,7 +161,9 @@ if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
 fi
 
 if [ ! -e /vendor/etc/fstab.qcom ] && [ ! -e /vendor/bin/hw ] && [ ! -f /vendor/build.prop ]; then
-  mount -o ro /vendor 2>/dev/null || mount -o ro /dev/block/by-name/vendor /vendor 2>/dev/null
+  mount -o ro /vendor 2>/dev/null || \
+    mount -o ro /dev/block/mapper/vendor /vendor 2>/dev/null || \
+    mount -o ro /dev/block/by-name/vendor /vendor 2>/dev/null
 fi
 
 if [ -f /vendor/etc/fstab.qcom ]; then
