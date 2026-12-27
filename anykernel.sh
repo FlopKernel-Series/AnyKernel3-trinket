@@ -67,6 +67,7 @@ fk_feat_get() {
 split_boot;
 
 fk_feat_legacy_timestamp=0
+fk_feat_legacy_ir=0
 
 if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
   if fk_feat_has "selinux_mode"; then
@@ -144,6 +145,35 @@ if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
       log_feat "MSM performance boost: enabled"
     fi
     patch_cmdline "no_msm_perf_boost" "no_msm_perf_boost=$val"
+  fi
+
+  if fk_feat_has "legacy_ir_hal"; then
+    val="$(fk_feat_get legacy_ir_hal)"
+    [ -z "$val" ] && val=1
+    if [ "$val" = "1" ]; then
+      log_feat "IR HAL: legacy spidev (fk_feat)"
+    else
+      log_feat "IR HAL: LIRC-based (fk_feat)"
+    fi
+    patch_cmdline "legacy_ir_hal" "legacy_ir_hal=$val"
+    fk_feat_legacy_ir=1
+  fi
+fi
+
+if [ "$fk_feat_legacy_ir" -eq 0 ]; then
+  if [ ! -e /vendor/bin/hw ] && [ ! -f /vendor/build.prop ]; then
+    mount -o ro /vendor 2>/dev/null || mount -o ro /dev/block/by-name/vendor /vendor 2>/dev/null
+  fi
+
+  if [ -d /vendor/bin/hw ]; then
+    if [ -f /vendor/bin/hw/android.hardware.ir-service.lineage ]; then
+      log_feat "IR HAL: LIRC-based"
+    else
+      log_feat "IR HAL: legacy spidev"
+      patch_cmdline "legacy_ir_hal" "legacy_ir_hal=1"
+    fi
+  else
+    log_warn "IR HAL: skipping detection, vendor not mounted"
   fi
 fi
 
