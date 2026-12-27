@@ -66,6 +66,110 @@ fk_feat_get() {
 # boot install
 split_boot;
 
+fk_feat_legacy_timestamp=0
+
+if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
+  if fk_feat_has "selinux_mode"; then
+    val="$(fk_feat_get selinux_mode)"
+    case "$val" in
+      1)
+        log_feat "SELinux mode: always enforcing"
+        patch_cmdline "selinux_mode" "selinux_mode=1"
+        ;;
+      2)
+        log_feat "SELinux mode: always permissive"
+        patch_cmdline "selinux_mode" "selinux_mode=2"
+        ;;
+      0)
+        log_feat "SELinux mode: default"
+        patch_cmdline "selinux_mode" "selinux_mode=0"
+        ;;
+    esac
+  fi
+
+  if fk_feat_has "uname_bpf_spoof"; then
+    val="$(fk_feat_get uname_bpf_spoof)"
+    [ -z "$val" ] && val=2
+    log_feat "BPF spoof: mode $val"
+    patch_cmdline "uname_bpf_spoof" "uname_bpf_spoof=$val"
+  fi
+
+  if fk_feat_has "init_protection"; then
+    val="$(fk_feat_get init_protection)"
+    [ -z "$val" ] && val=1
+    if [ "$val" = "0" ]; then
+      log_feat "Init protection: disabled"
+    else
+      log_feat "Init protection: enabled"
+    fi
+    patch_cmdline "init_protection" "init_protection=$val"
+  fi
+
+  if fk_feat_has "init_debug"; then
+    val="$(fk_feat_get init_debug)"
+    [ -z "$val" ] && val=1
+    if [ "$val" = "1" ]; then
+      log_feat "InitDebug: enabled"
+    else
+      log_feat "InitDebug: disabled"
+    fi
+    patch_cmdline "init_debug" "init_debug=$val"
+  fi
+
+  if fk_feat_has "warm_reboot"; then
+    val="$(fk_feat_get warm_reboot)"
+    [ -z "$val" ] && val=1
+    if [ "$val" = "1" ]; then
+      log_feat "Warm reboot: forced"
+    else
+      log_feat "Warm reboot: default"
+    fi
+    patch_cmdline "warm_reboot" "warm_reboot=$val"
+  fi
+
+  if fk_feat_has "legacy_timestamp_source"; then
+    val="$(fk_feat_get legacy_timestamp_source)"
+    [ -z "$val" ] && val=1
+    log_feat "Legacy timestamp source: mode $val"
+    patch_cmdline "legacy_timestamp_source" "legacy_timestamp_source=$val"
+    fk_feat_legacy_timestamp=1
+  fi
+
+  if fk_feat_has "no_msm_perf_boost"; then
+    val="$(fk_feat_get no_msm_perf_boost)"
+    [ -z "$val" ] && val=1
+    if [ "$val" = "1" ]; then
+      log_feat "MSM performance boost: disabled"
+    else
+      log_feat "MSM performance boost: enabled"
+    fi
+    patch_cmdline "no_msm_perf_boost" "no_msm_perf_boost=$val"
+  fi
+fi
+
+if [ "$fk_feat_legacy_timestamp" -eq 0 ]; then
+  sys_prop=""
+  for p in /system/system/build.prop /system/build.prop /system_root/system/build.prop /system_root/build.prop; do
+    if [ -f "$p" ]; then
+      sys_prop="$p"
+      break
+    fi
+  done
+
+  if [ -n "$sys_prop" ]; then
+    android_ver=$(file_getprop "$sys_prop" ro.build.version.release)
+    android_ver=${android_ver%%.*}
+
+    if [ "$android_ver" -le 11 ] 2>/dev/null; then
+      patch_cmdline "legacy_timestamp_source" "legacy_timestamp_source=1"
+      log_feat "Legacy timestamp source: enabled"
+    else
+      patch_cmdline "legacy_timestamp_source" "legacy_timestamp_source=0"
+      log_feat "Legacy timestamp source: not needed"
+    fi
+  fi
+fi
+
 flash_boot;
 flash_generic dtbo;
 ## end boot install
