@@ -68,6 +68,7 @@ split_boot;
 
 fk_feat_legacy_timestamp=0
 fk_feat_legacy_ir=0
+fk_feat_dma_buf_env=0
 
 if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
   if fk_feat_has "selinux_mode"; then
@@ -158,6 +159,18 @@ if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
     patch_cmdline "legacy_ir_hal" "legacy_ir_hal=$val"
     fk_feat_legacy_ir=1
   fi
+
+  if fk_feat_has "dma_buf_env"; then
+    val="$(fk_feat_get dma_buf_env)"
+    [ -z "$val" ] && val=1
+    if [ "$val" = "1" ]; then
+      log_feat "DMA-BUF heaps: enabled (fk_feat)"
+    else
+      log_feat "DMA-BUF heaps: hidden (fk_feat)"
+    fi
+    patch_cmdline "dma_buf_env" "dma_buf_env=$val"
+    fk_feat_dma_buf_env=1
+  fi
 fi
 
 if [ ! -e /vendor/etc/fstab.qcom ] && [ ! -e /vendor/bin/hw ] && [ ! -f /vendor/build.prop ]; then
@@ -211,6 +224,48 @@ if [ "$fk_feat_legacy_timestamp" -eq 0 ]; then
       patch_cmdline "legacy_timestamp_source" "legacy_timestamp_source=0"
       log_feat "Legacy timestamp source: not needed"
     fi
+  fi
+fi
+
+if [ "$fk_feat_dma_buf_env" -eq 0 ]; then
+  if [ -d /vendor/etc ]; then
+    dma_buf_ok=1
+    dma_buf_reason=""
+
+    for qlib in /vendor/lib/libqcodec2.so /vendor/lib64/libqcodec2.so; do
+      if [ -f "$qlib" ] && ! strings "$qlib" 2>/dev/null | grep -q "C2StoreDmaBufUsageStruct"; then
+        dma_buf_ok=0
+        dma_buf_reason="ION-only vendor Codec2"
+        break
+      fi
+    done
+
+    # Skip vendor_sepolicy.cil, which inherits platform dmabuf type attributes
+    if [ "$dma_buf_ok" -eq 1 ]; then
+      if [ ! -f /vendor/etc/selinux/vendor_file_contexts ] || \
+         ! grep -q "/dev/dma_heap" /vendor/etc/selinux/vendor_file_contexts 2>/dev/null; then
+        dma_buf_ok=0
+        dma_buf_reason="vendor lacks DMA-BUF file_contexts"
+      fi
+    fi
+
+    if [ "$dma_buf_ok" -eq 1 ]; then
+      if ! grep -q "/dev/dma_heap" /vendor/etc/ueventd.rc /vendor/ueventd*.rc 2>/dev/null; then
+        dma_buf_ok=0
+        dma_buf_reason="vendor lacks DMA-BUF ueventd rules"
+      fi
+    fi
+
+    if [ "$dma_buf_ok" -eq 1 ]; then
+      log_feat "DMA-BUF heaps: enabled"
+      patch_cmdline "dma_buf_env" "dma_buf_env=1"
+    else
+      log_feat "DMA-BUF heaps: hidden ($dma_buf_reason)"
+      patch_cmdline "dma_buf_env" "dma_buf_env=0"
+    fi
+  else
+    log_warn "DMA-BUF heaps: hidden, vendor not mounted"
+    patch_cmdline "dma_buf_env" "dma_buf_env=0"
   fi
 fi
 
