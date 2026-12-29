@@ -78,6 +78,7 @@ fi
 
 # Check for feature flags in /cache/fk_feat
 fk_feat_legacy_timestamp=0
+fk_feat_dma_buf_env=0
 # fk_feat_uname_bpf_spoof=0
 
 if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
@@ -106,6 +107,26 @@ if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
   if grep -q "warm_reboot" /cache/fk_feat 2>/dev/null; then
     ui_print "Reloaded feature: Forced warm reboot"
     patch_cmdline "warm_reboot" "warm_reboot=1"
+  fi
+
+  if grep -q "dma_buf_env=" /cache/fk_feat 2>/dev/null; then
+    val=$(grep -o 'dma_buf_env=[0-9]*' /cache/fk_feat | head -n1 | cut -d= -f2)
+    case "$val" in
+      1)
+        ui_print "Reloaded feature: DMA-BUF heaps enabled"
+        patch_cmdline "dma_buf_env" "dma_buf_env=1"
+        fk_feat_dma_buf_env=1
+        ;;
+      0)
+        ui_print "Reloaded feature: DMA-BUF heaps hidden"
+        patch_cmdline "dma_buf_env" "dma_buf_env=0"
+        fk_feat_dma_buf_env=1
+        ;;
+    esac
+  elif grep -q "dma_buf_env" /cache/fk_feat 2>/dev/null; then
+    ui_print "Reloaded feature: DMA-BUF heaps enabled"
+    patch_cmdline "dma_buf_env" "dma_buf_env=1"
+    fk_feat_dma_buf_env=1
   fi
 fi
 
@@ -152,6 +173,51 @@ if [ "$fk_feat_legacy_timestamp" -eq 0 ]; then
   else
     patch_cmdline "legacy_timestamp_source" "legacy_timestamp_source=0"
     ui_print "Timestamp patch not needed"
+  fi
+fi
+
+# Expose /dev/dma_heap/* only when vendor stack supports DMA-BUF heaps
+if [ "$fk_feat_dma_buf_env" -eq 0 ]; then
+  dma_buf_ok=0
+  dma_buf_reason=""
+
+  if [ "$do_patch" -ne 1 ]; then
+    dma_buf_reason="vendor not mounted"
+  else
+    dma_buf_ok=1
+
+    for qlib in /vendor/lib/libqcodec2.so /vendor/lib64/libqcodec2.so; do
+      if [ -f "$qlib" ] && ! strings "$qlib" 2>/dev/null | grep -q "C2StoreDmaBufUsageStruct"; then
+        dma_buf_ok=0
+        dma_buf_reason="ION-only vendor Codec2"
+        break
+      fi
+    done
+
+    # Require explicit vendor file_contexts and ueventd entries (skip
+    # vendor_sepolicy.cil, which inherits platform dmabuf type attributes)
+    if [ "$dma_buf_ok" -eq 1 ]; then
+      if [ ! -f /vendor/etc/selinux/vendor_file_contexts ] || \
+         ! grep -q "/dev/dma_heap" /vendor/etc/selinux/vendor_file_contexts 2>/dev/null; then
+        dma_buf_ok=0
+        dma_buf_reason="vendor lacks DMA-BUF file_contexts"
+      fi
+    fi
+
+    if [ "$dma_buf_ok" -eq 1 ]; then
+      if ! grep -q "/dev/dma_heap" /vendor/etc/ueventd.rc /vendor/ueventd*.rc 2>/dev/null; then
+        dma_buf_ok=0
+        dma_buf_reason="vendor lacks DMA-BUF ueventd rules"
+      fi
+    fi
+  fi
+
+  if [ "$dma_buf_ok" -eq 1 ]; then
+    ui_print "DMA-BUF heap support detected, exposing /dev/dma_heap"
+    patch_cmdline "dma_buf_env" "dma_buf_env=1"
+  else
+    ui_print "Hiding /dev/dma_heap ($dma_buf_reason)"
+    patch_cmdline "dma_buf_env" "dma_buf_env=0"
   fi
 fi
 
