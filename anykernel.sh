@@ -179,16 +179,39 @@ if [ ! -e /vendor/etc/fstab.qcom ] && [ ! -e /vendor/bin/hw ] && [ ! -f /vendor/
     mount -o ro /dev/block/by-name/vendor /vendor 2>/dev/null
 fi
 
-if [ -f /vendor/etc/fstab.qcom ]; then
-  if grep -v '^[[:space:]]*#' /vendor/etc/fstab.qcom | grep "first_stage_mount" | grep -E -q '(/system|/vendor)'; then
-    log_rom "Two-stage init detected"
-    patch_cmdline "tsinit" "tsinit"
-  else
-    log_rom "Legacy init detected"
-    patch_cmdline "tsinit" ""
-  fi
+fstab_has_first_stage() {
+  [ -f "$1" ] && \
+    grep -v '^[[:space:]]*#' "$1" | grep "first_stage_mount" | grep -E -q '(/system|/vendor)'
+}
+
+init_two_stage=0
+if fstab_has_first_stage /vendor/etc/fstab.qcom; then
+  init_two_stage=1
+elif [ -f "$SPLITIMG/ramdisk.cpio" ]; then
+  for fstab_path in system/etc/fstab.qcom \
+                    vendor/etc/fstab.qcom \
+                    first_stage_ramdisk/system/etc/fstab.qcom \
+                    first_stage_ramdisk/vendor/etc/fstab.qcom \
+                    first_stage_ramdisk/fstab.qcom; do
+    if magiskboot cpio "$SPLITIMG/ramdisk.cpio" "exists $fstab_path" >/dev/null 2>&1; then
+      rm -f "$AKHOME/rfstab"
+      if magiskboot cpio "$SPLITIMG/ramdisk.cpio" "extract $fstab_path $AKHOME/rfstab" >/dev/null 2>&1 && \
+         fstab_has_first_stage "$AKHOME/rfstab"; then
+        init_two_stage=1
+        break
+      fi
+    fi
+  done
+  rm -f "$AKHOME/rfstab"
+fi
+
+if [ "$init_two_stage" -eq 1 ]; then
+  log_rom "Two-stage init detected"
+  patch_cmdline "tsinit" "tsinit"
+elif [ -f "$SPLITIMG/ramdisk.cpio" ] || [ -f /vendor/etc/fstab.qcom ]; then
+  log_rom "Legacy init detected"
 else
-  log_warn "Init type: skipping detection, vendor fstab not found"
+  log_warn "Init type: skipping detection, no ramdisk or vendor fstab"
 fi
 
 if [ "$fk_feat_legacy_ir" -eq 0 ]; then
