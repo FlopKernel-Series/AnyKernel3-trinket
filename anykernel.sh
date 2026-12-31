@@ -69,6 +69,7 @@ split_boot;
 fk_feat_legacy_timestamp=0
 fk_feat_legacy_ir=0
 fk_feat_dma_buf_env=0
+fk_feat_sdcardfs=0
 
 if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
   if fk_feat_has "selinux_mode"; then
@@ -171,6 +172,18 @@ if [ "$cache_mounted" -eq 1 ] && [ -f /cache/fk_feat ]; then
     patch_cmdline "dma_buf_env" "dma_buf_env=$val"
     fk_feat_dma_buf_env=1
   fi
+
+  if fk_feat_has "sdcardfs"; then
+    val="$(fk_feat_get sdcardfs)"
+    [ -z "$val" ] && val=1
+    if [ "$val" = "1" ]; then
+      log_feat "SDCARD_FS: enabled (fk_feat)"
+    else
+      log_feat "SDCARD_FS: disabled (fk_feat)"
+    fi
+    patch_cmdline "sdcardfs" "sdcardfs=$val"
+    fk_feat_sdcardfs=1
+  fi
 fi
 
 if [ ! -e /vendor/etc/fstab.qcom ] && [ ! -e /vendor/bin/hw ] && [ ! -f /vendor/build.prop ]; then
@@ -227,19 +240,22 @@ if [ "$fk_feat_legacy_ir" -eq 0 ]; then
   fi
 fi
 
+sys_prop=""
+for p in /system/system/build.prop /system/build.prop /system_root/system/build.prop /system_root/build.prop; do
+  if [ -f "$p" ]; then
+    sys_prop="$p"
+    break
+  fi
+done
+
+android_ver=""
+if [ -n "$sys_prop" ]; then
+  android_ver=$(file_getprop "$sys_prop" ro.build.version.release)
+  android_ver=${android_ver%%.*}
+fi
+
 if [ "$fk_feat_legacy_timestamp" -eq 0 ]; then
-  sys_prop=""
-  for p in /system/system/build.prop /system/build.prop /system_root/system/build.prop /system_root/build.prop; do
-    if [ -f "$p" ]; then
-      sys_prop="$p"
-      break
-    fi
-  done
-
   if [ -n "$sys_prop" ]; then
-    android_ver=$(file_getprop "$sys_prop" ro.build.version.release)
-    android_ver=${android_ver%%.*}
-
     if [ "$android_ver" -le 11 ] 2>/dev/null; then
       patch_cmdline "legacy_timestamp_source" "legacy_timestamp_source=1"
       log_feat "Legacy timestamp source: enabled"
@@ -247,6 +263,21 @@ if [ "$fk_feat_legacy_timestamp" -eq 0 ]; then
       patch_cmdline "legacy_timestamp_source" "legacy_timestamp_source=0"
       log_feat "Legacy timestamp source: not needed"
     fi
+  fi
+fi
+
+if [ "$fk_feat_sdcardfs" -eq 0 ]; then
+  if [ -n "$sys_prop" ]; then
+    if [ "$android_ver" -lt 13 ] 2>/dev/null; then
+      log_feat "SDCARD_FS: enabled"
+      patch_cmdline "sdcardfs" "sdcardfs=1"
+    else
+      log_feat "SDCARD_FS: disabled"
+      patch_cmdline "sdcardfs" "sdcardfs=0"
+    fi
+  else
+    log_warn "SDCARD_FS: disabled, system build.prop not found"
+    patch_cmdline "sdcardfs" "sdcardfs=0"
   fi
 fi
 
