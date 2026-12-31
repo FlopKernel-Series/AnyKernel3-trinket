@@ -292,6 +292,8 @@ if [ "$fk_feat_dma_buf_env" -eq 0 ]; then
   fi
 fi
 
+[ -f "$AKHOME/dtb" ] && [ -f "$SPLITIMG/kernel_dtb" ] && cp -f "$AKHOME/dtb" "$SPLITIMG/kernel_dtb"
+
 flash_boot;
 flash_generic dtbo;
 ## end boot install
